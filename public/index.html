@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نقليات ظل الحدث — دخول وخروج سيارات التحميل</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#111;color:#fff;margin:0;padding:16px}
+.card{background:#1c1c1c;border:1px solid #333;border-radius:16px;padding:20px;max-width:640px;margin:0 auto 16px}
+h1{font-size:22px;text-align:center;color:#d4af37}
+label{display:block;margin:12px 0 4px;color:#ccc;font-size:14px}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #444;background:#000;color:#fff;font-size:16px;box-sizing:border-box}
+.row{display:flex;gap:10px}.row>*{flex:1}
+button{width:100%;padding:14px;border:0;border-radius:12px;font-size:17px;font-weight:bold;margin-top:14px;cursor:pointer}
+.gold{background:#d4af37;color:#000}.white{background:#fff;color:#000}
+.seg{display:flex;gap:10px;margin-top:8px}
+.seg button{margin:0;background:#000;color:#fff;border:1px solid #444}
+.seg button.on{background:#d4af37;color:#000}
+#msg{text-align:center;min-height:24px;margin-top:10px}
+.mov{border:1px solid #333;border-radius:12px;padding:12px;margin-top:10px;background:#161616}
+.mov b{color:#d4af37}.small{color:#aaa;font-size:13px}
+.mov .acts{display:flex;gap:8px}.mov .acts button{padding:8px;font-size:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>نقليات ظل الحدث</h1>
+<label>رقم المدير</label>
+<input id="pin" type="password" inputmode="numeric" placeholder="رقم المدير">
+<label>الاتجاه</label>
+<div class="seg">
+<button id="dirIn" class="on" onclick="setDir('in')">دخول</button>
+<button id="dirOut" onclick="setDir('out')">خروج</button>
+</div>
+<label>نوع العربية</label>
+<select id="vehicleType">
+<option>وانيت</option><option>دينه</option><option>لوري</option><option>تريله</option><option>أخرى</option>
+</select>
+<label>اسم السائق *</label>
+<input id="driver" placeholder="اسم السائق">
+<label>رقم اللوحة</label>
+<input id="plate" placeholder="رقم اللوحة">
+<div class="row">
+<div><label>تحميل من</label><input id="loadFrom" placeholder="تحميل من"></div>
+<div><label>تنزيل في</label><input id="unloadAt" placeholder="تنزيل في"></div>
+</div>
+<label>أسماء الاستاندات المتحملة (كل اسم في سطر أو بينهم فاصلة)</label>
+<textarea id="stands" rows="3" placeholder="استاند ..."></textarea>
+<label>ملاحظات</label>
+<input id="notes" placeholder="ملاحظات">
+<button class="gold" id="saveBtn" onclick="saveMov()">تسجيل الحركة</button>
+<button class="white" id="cancelEdit" style="display:none" onclick="cancelEdit()">إلغاء التعديل</button>
+<div id="msg"></div>
+</div>
+<div class="card">
+<label>بحث (سائق، لوحة، مكان، استاند)</label>
+<input id="q" oninput="render()">
+<div class="row">
+<div><label>الاتجاه</label><select id="fDir" onchange="render()"><option value="">الكل</option><option value="in">دخول</option><option value="out">خروج</option></select></div>
+<div><label>نوع العربية</label><select id="fType" onchange="render()"><option value="">الكل</option><option>وانيت</option><option>دينه</option><option>لوري</option><option>تريله</option><option>أخرى</option></select></div>
+</div>
+<button class="white" onclick="load()">عرض السجل</button>
+<button class="white" onclick="downloadCsv()">تنزيل السجل Excel/CSV</button>
+<div id="list"></div>
+</div>
+<script>
+let dir='in',movements=[],editId=null;
+const $=id=>document.getElementById(id);
+$('pin').value=localStorage.getItem('vehiclesPin')||'';
+function setDir(d){dir=d;$('dirIn').classList.toggle('on',d==='in');$('dirOut').classList.toggle('on',d==='out')}
+function pin(){const p=$('pin').value.trim();localStorage.setItem('vehiclesPin',p);return p}
+function formData(){return{adminPin:pin(),direction:dir,vehicleType:$('vehicleType').value,driver:$('driver').value,plate:$('plate').value,loadFrom:$('loadFrom').value,unloadAt:$('unloadAt').value,stands:$('stands').value,notes:$('notes').value}}
+async function saveMov(){
+ $('msg').textContent='جاري التسجيل...';
+ const url=editId?'/api/movements/update':'/api/movements';
+ const b=formData();if(editId)b.id=editId;
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+ const j=await r.json();
+ if(!r.ok){$('msg').textContent=j.error||'حصلت مشكلة';return}
+ $('msg').textContent=editId?'اتعدلت الحركة ✅':'اتسجلت الحركة ✅';
+ cancelEdit();load();
+}
+function cancelEdit(){editId=null;$('saveBtn').textContent='تسجيل الحركة';$('cancelEdit').style.display='none';
+ ['driver','plate','loadFrom','unloadAt','stands','notes'].forEach(i=>$(i).value='');setDir('in')}
+async function load(){
+ const r=await fetch('/api/movements?adminPin='+encodeURIComponent(pin()));
+ const j=await r.json();
+ if(!r.ok){$('msg').textContent=j.error||'حصلت مشكلة';return}
+ movements=j.movements;render();
+}
+function render(){
+ const q=$('q').value.trim(),fd=$('fDir').value,ft=$('fType').value;
+ const list=movements.filter(m=>(!fd||m.direction===fd)&&(!ft||m.vehicleType===ft)&&(!q||JSON.stringify(m).includes(q)));
+ $('list').innerHTML=list.length?list.map(m=>`<div class="mov">
+  <b>${m.direction==='in'?'دخول':'خروج'} — ${m.vehicleType}</b> — ${m.driver}${m.plate?' — لوحة '+m.plate:''}
+  <div class="small">${new Date(m.at).toLocaleString('ar-EG')}</div>
+  ${m.loadFrom?`<div>تحميل من: ${m.loadFrom}</div>`:''}
+  ${m.unloadAt?`<div>تنزيل في: ${m.unloadAt}</div>`:''}
+  ${m.stands&&m.stands.length?`<div>الاستاندات: ${m.stands.join('، ')}</div>`:''}
+  ${m.notes?`<div class="small">${m.notes}</div>`:''}
+  <div class="acts">
+   <button class="white" onclick="reverseMov(${m.id})">سجّل ${m.direction==='in'?'خروج':'دخول'} لنفس العربية</button>
+   <button class="white" onclick="editMov(${m.id})">تعديل</button>
+   <button class="white" onclick="delMov(${m.id})">حذف</button>
+  </div></div>`).join(''):'<p class="small">لا توجد حركات</p>';
+}
+function fill(m){setDir(m.direction);$('vehicleType').value=m.vehicleType;$('driver').value=m.driver;$('plate').value=m.plate||'';
+ $('loadFrom').value=m.loadFrom||'';$('unloadAt').value=m.unloadAt||'';$('stands').value=(m.stands||[]).join('\n');$('notes').value=m.notes||'';
+ window.scrollTo({top:0,behavior:'smooth'})}
+function editMov(id){const m=movements.find(x=>x.id===id);if(!m)return;editId=id;fill(m);
+ $('saveBtn').textContent='حفظ التعديل';$('cancelEdit').style.display='block'}
+function reverseMov(id){const m=movements.find(x=>x.id===id);if(!m)return;editId=null;fill(m);setDir(m.direction==='in'?'out':'in');
+ $('saveBtn').textContent='تسجيل الحركة';$('cancelEdit').style.display='none'}
+async function delMov(id){if(!confirm('تحذف الحركة دي؟'))return;
+ await fetch('/api/movements/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminPin:pin(),id})});load()}
+function downloadCsv(){location.href='/api/export.csv?adminPin='+encodeURIComponent(pin())}
+if($('pin').value)load();
+</script>
+</body>
+</html>
