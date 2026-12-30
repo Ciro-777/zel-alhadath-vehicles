@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: zel-alhadath-vehicles
+    env: node
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: ADMIN_PIN
+        generateValue: true
